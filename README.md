@@ -48,15 +48,16 @@ The dataset is sourced from the real-world **FitBit Fitness Tracker Data** (`ara
 To guarantee fair model comparison with **zero Data Leakage**, all notebooks use the exact same data split (`test_size=0.2, random_state=0`) and fit transformations strictly on training folds:
 
 1. **Deduplication:** Detected and removed **525 exact duplicate rows** in `minuteSleep_merged.csv` prior to hourly aggregation.
-2. **Redundancy & Sparsity Filtering:** Dropped `AverageIntensity` (perfect collinearity with `TotalIntensity`) and `Fat` (`93.9%` missing values).
-3. **Domain Feature Engineering (XGBoost Pipeline — 20 Features):**
+2. **Redundancy & Sparsity Filtering:** Dropped `AverageIntensity` (perfect collinearity `r = 1.0000` with `TotalIntensity`) and `Fat` (`93.9%` missing values).
+3. **Outlier Detection & Physiological Domain Validation:** Audited all numerical columns with the `1.5 × IQR` rule (`137` high-calorie hours `> 241.6 kcal/hr`) and verified physiological/sensor bounds (`SleepMinutes ≤ 60`, `TotalIntensity ≤ 180`, `HR ∈ [30, 220]`, `MaxHR ≥ MinHR`, `Calories > 0` → **0 invalid rows**). Scatter analysis and Top-5 inspection confirm extreme values (up to `933 kcal/hr`) reflect legitimate vigorous running sessions (`~9,000–10,565 steps/hr`, `AvgHeartRate = 147–162 bpm`), so all valid extremes are retained rather than clipped.
+4. **Domain Feature Engineering (XGBoost Pipeline — 20 Features):**
    - `HasWeight`: Binary missingness indicator (`1` if body metrics recorded, `0` otherwise).
    - `HR_Range`: Intra-hour heart rate fluctuation (`MaxHeartRate - MinHeartRate`).
    - `Steps_per_Intensity`: Movement efficiency ratio (`StepTotal / (TotalIntensity + 1)`).
    - `Hour_sin` & `Hour_cos`: Cyclical encoding of `Hour` ($2\pi \cdot \text{Hour} / 24$) to preserve midnight continuity between `23:00` and `00:00`.
-4. **Unified Categorical Encoding:** Applied One-Hot Encoding on `DayOfWeek` (`pd.get_dummies(..., columns=['DayOfWeek'], drop_first=True, dtype=int)`) across all models to avoid the Dummy Variable Trap.
-5. **Model-Aware Missing Value Handling:** Imputed **1,520 real missing values** in `WeightKg` and `BMI` using `SimpleImputer(strategy='median')` inside `scikit-learn` `Pipeline`s for linear/tree baselines, while leveraging **XGBoost's native sparsity-aware split finding** to handle `NaN` values directly without synthetic imputation.
-6. **Model-Aware Feature Scaling:** Applied `StandardScaler()` inside the `Pipeline` for scale-sensitive models (Multiple Linear Regression, SVR), and omitted it for scale-invariant tree-based models.
+5. **Unified Categorical Encoding:** Applied One-Hot Encoding on `DayOfWeek` (`pd.get_dummies(..., columns=['DayOfWeek'], drop_first=True, dtype=int)`) across all models to avoid the Dummy Variable Trap.
+6. **Model-Aware Missing Value Handling:** Imputed **1,520 real missing values** in `WeightKg` and `BMI` using `SimpleImputer(strategy='median')` inside `scikit-learn` `Pipeline`s for linear, SVR, and tree baselines, while leveraging **XGBoost's native sparsity-aware split finding** to handle `NaN` values directly without synthetic imputation.
+7. **Model-Aware Feature Scaling:** Applied `StandardScaler()` inside the `Pipeline` for scale-sensitive models (Multiple Linear Regression, SVR), and omitted it for scale-invariant tree-based models.
 
 ---
 
@@ -67,15 +68,15 @@ All models are evaluated on the exact same held-out test set (**80/20 split, `ra
 ### Model Benchmark Comparison
 | Model | Features | Train R² | Test R² | MAE (kcal) | MSE | RMSE (kcal) | Status |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Multiple Linear Regression** *(Baseline)* | 15 | — | `0.8711` | `19.35` | `797.45` | `28.24` | ✅ Done |
+| **Multiple Linear Regression** *(Baseline)* | 15 | `0.8653` | `0.8711` | `19.35` | `797.45` | `28.24` | ✅ Done |
 | **Decision Tree Regressor** *(Default)* | 15 | `1.0000` | `0.8592` | `17.81` | `871.42` | `29.52` | ✅ Done |
 | **Decision Tree Regressor** *(Tuned — GridSearchCV)* | 15 | `0.9473` | `0.8835` | `17.66` | `721.14` | `26.85` | ✅ Done |
+| **Support Vector Regression (SVR)** *(Default)* | 15 | `0.3859` | `0.3736` | `27.88` | `3875.87` | `62.26` | ✅ Done |
+| **Support Vector Regression (SVR)** *(Tuned — GridSearchCV)* | 15 | `0.9500` | `0.9205` | `12.75` | `491.72` | `22.17` | ✅ Done |
 | **Random Forest Regressor** *(Default)* | 15 | `0.9887` | `0.9209` | `13.27` | `489.64` | `22.13` | ✅ Done |
 | **Random Forest Regressor** *(Tuned — GridSearchCV)* | 15 | `0.9899` | `0.9265` | `13.08` | `454.84` | `21.33` | ✅ Done |
 | **XGBoost Regressor** *(Default + Feature Eng.)* | 20 | `0.9992` | `0.9363` | `11.88` | `394.28` | `19.86` | ✅ Done |
 | **🏆 XGBoost Regressor** *(Tuned + Feature Eng.)* | **20** | **`0.9929`** | **`0.9370`** | **`10.96`** | **`389.68`** | **`19.74`** | ✅ **Best Model** |
-| **Support Vector Regression (SVR)** *(Default)* | 15 | `0.3859` | `0.3736` | `27.88` | `3875.87` | `62.26` | ✅ Done |
-| **Support Vector Regression (SVR)** *(Tuned — GridSearchCV)* | 15 | `0.9428` | `0.9223` | `12.82` | `480.68` | `21.92` | ✅ Done |
 
 ---
 
@@ -85,13 +86,13 @@ All models are evaluated on the exact same held-out test set (**80/20 split, `ra
 | Model | Best Hyperparameters Found | Best 5-Fold CV Score | Test Metric Improvement |
 | :--- | :--- | :---: | :--- |
 | **Decision Tree Regressor** | `max_depth=7`, `min_samples_split=2`, `min_samples_leaf=2` | `R² = 0.8672` | `Test R²`: `0.8592` → `0.8835` (`+0.0243`) |
+| **Support Vector Regression (SVR)** | `kernel='rbf'`, `C=3000`, `gamma=0.01`, `epsilon=5.0` | `R² = 0.9246` | `Test R²`: `0.3736` → `0.9205` (`+0.5469`) |
 | **Random Forest Regressor** | `n_estimators=300`, `max_features=0.7`, `max_depth=None`, `min_samples_split=2`, `min_samples_leaf=1` | `R² = 0.9212` | `Test R²`: `0.9209` → `0.9265` (`+0.0056`) |
-| **Support Vector Regression (SVR)** | `kernel='rbf'`, `C=1000`, `gamma=0.01`, `epsilon=5.0` | `R² = 0.9219` | `Test R²`: `0.3736` → `0.9223` (`+0.5487`) |
 | **XGBoost Regressor** | `n_estimators=400`, `learning_rate=0.05`, `max_depth=5`, `subsample=0.8`, `colsample_bytree=0.8`, `min_child_weight=3`, `reg_lambda=1` | `RMSE = 17.34` | `Test R²`: `0.9363` → **`0.9370`** \| `MAE`: `11.88` → **`10.96`** |
 
 ### Key Modeling & Generalization Insights
 - **Overfitting Resolution in Decision Tree:** The unconstrained default tree grew to depth `29` (`1,626` leaves), memorizing the training set (`Train R² = 1.0000`) while underperforming the linear baseline (`Test R² = 0.8592`). Pruning via `GridSearchCV` (`max_depth=7, min_samples_leaf=2`) cut overfitting and raised `Test R²` to **`0.8835`**.
-- **Underfitting Resolution & Strong Generalization in SVR:** Default SVR (`C=1.0`, `gamma='scale'`, `epsilon=0.1`) severely underfit (`Test R² = 0.3736`) due to the wide target scale (`47–933 kcal/hr`). Tuning with `GridSearchCV` (`kernel='rbf'`, `C=1000`, `gamma=0.01`, `epsilon=5.0`) lifted `Test R²` to **`0.9223`** (`MAE = 12.82`, `RMSE = 21.92`) with the tightest train-test gap among non-linear models (`0.9428` vs. `0.9223`) and outperformed linear SVR (`CV R² = 0.8517`).
+- **Underfitting Resolution & Strong Generalization in SVR:** Default SVR (`C=1.0`, `gamma='scale'`, `epsilon=0.1`) severely underfit (`Test R² = 0.3736`) due to the wide target scale (`47–933 kcal/hr`). Tuning with `GridSearchCV` (`kernel='rbf'`, `C=3000`, `gamma=0.01`, `epsilon=5.0`, `5-Fold CV R² = 0.9246`) lifted `Test R²` to **`0.9205`** (`MAE = 12.75`, `RMSE = 22.17`) with a tight train-test gap (`0.9500` vs. `0.9205`) and outperformed linear SVR (`CV R² = 0.8517`).
 - **Peak Accuracy with Feature-Engineered XGBoost:** Combining cyclic time features, heart-rate range, movement efficiency (`Steps_per_Intensity`), and native `NaN` handling pushed performance to **`Test R² = 0.9370`**, breaking below `20 kcal/hr` in RMSE (**`19.74`**) and `11 kcal/hr` in MAE (**`10.96`**), while maintaining `R² = 0.9357` even under a `60/40` train-test split.
 - **Ablation Study (Body Metrics Impact):** Removing `WeightKg`, `BMI`, and `HasWeight` yields **`Test R² = 0.9014`** (`RMSE = 24.70`), demonstrating that activity intensity, step count, and heart rate drive ~90% of predictive power while body metrics provide user-specific BMR calibration.
 - **Unseen-User Generalization Test:** Evaluated across completely disjoint user groups (training on weighted users and testing on unseen non-weighted users, and vice versa) without body metrics, XGBoost achieves **`R² = 0.7355 – 0.7729`** and cuts RMSE by **49.7% – 53.2%** compared to a dummy mean baseline (`37.06` vs. `73.61`, and `38.39` vs. `81.96`).
@@ -113,4 +114,22 @@ pip install numpy pandas scikit-learn xgboost joblib
 
 # 2. Launch the desktop GUI
 python app/app.py
+```
+
+---
+
+## 📁 Project Structure
+```text
+├── preprocessing.ipynb                                    # Raw FitBit merging, cleaning & outlier validation
+├── data/
+│   └── cleaned_dataset.csv                                # Unified hourly dataset (2,532 × 11)
+├── notebooks/
+│   ├── Linear_regression/Calories_Burnt_linear_regression(1).ipynb
+│   ├── Decision_tree/Decision_Tree_Regression.ipynb
+│   ├── SVR/SVR.ipynb
+│   ├── Random_Forest/Random_Forest.ipynb
+│   └── XGBoost/XGBREGRESSION.ipynb
+└── app/
+    ├── app.py                                             # Offline Tkinter Desktop GUI
+    └── calories_xgb_model.pkl                             # Saved Tuned XGBoost model bundle
 ```
