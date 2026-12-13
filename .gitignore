@@ -1,0 +1,13 @@
+# IDE & Local Environment
+.vscode/
+.idea/
+.venv/
+venv/
+
+# Python & Jupyter
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# PyInstaller intermediate build artifacts
+app/build/
