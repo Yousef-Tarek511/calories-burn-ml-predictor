@@ -124,7 +124,7 @@ python app/app.py
 ├── data/
 │   └── cleaned_dataset.csv                                # Unified hourly dataset (2,532 × 11)
 ├── notebooks/
-│   ├── Linear_regression/Calories_Burnt_linear_regression(1).ipynb
+│   ├── Linear_regression/linear_regression.ipynb
 │   ├── Decision_tree/Decision_Tree_Regression.ipynb
 │   ├── SVR/SVR.ipynb
 │   ├── Random_Forest/Random_Forest.ipynb
